@@ -84,6 +84,13 @@ and a crash is the failed run's artifact `fuzz-artifacts-<target>`.
 - No AI attribution lines in commits or pull requests.
 - Public repository: no local paths, user names, emails, private
   repositories or other products in code, docs, tests or commit messages.
+- **Changelog and releases.** `CHANGELOG.md` follows Keep a Changelog. A change users get has its
+  line under `## [Unreleased]`, added in one Markdown-only changelog PR after the code PRs merge
+  (one per batch; CI-, test- and internal-docs-only changes skip it). A release, only when a
+  maintainer asks, is a prep PR that moves those lines under `## [X.Y.Z] - YYYY-MM-DD`, leaves
+  Unreleased empty, updates the compare links and every place naming the version, and says "Part
+  of #N", never a closing keyword; after it merges with CI green, a maintainer tags `vX.Y.Z` on that
+  merge commit and the GitHub release notes are that section.
 
 ## Library rules
 
