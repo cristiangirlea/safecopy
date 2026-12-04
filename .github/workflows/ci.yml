@@ -3,8 +3,10 @@ name: CI
 on:
   # Branches are checked through their pull request; main is checked again once merged.
   push:
+    paths-ignore: ['*.md', 'docs/**.md']
     branches: [main]
   pull_request:
+    paths-ignore: ['*.md', 'docs/**.md']
 
 permissions:
   contents: read
