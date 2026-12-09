@@ -28,6 +28,9 @@ pub struct Expired {
     /// [`Store::kept_bytes`] counts them all. Never more than a `u64`
     /// holds.
     pub kept_bytes: u64,
+    /// Kept files after it, those of `live` left out: [`Store::kept_files`]
+    /// counts them all.
+    pub kept_files: usize,
 }
 
 /// A record file's length says how often it was written: its two slots
@@ -1194,6 +1197,18 @@ impl Store {
             .fold(0, u64::saturating_add)
     }
 
+    /// How many kept files there are: the receiving records whose file is
+    /// named as a partial, as [`Store::kept_bytes`] counts their bytes.
+    pub fn kept_files(&self) -> usize {
+        self.all()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, f)| {
+                matches!(f, Some(Found { record: Record::Receiving(r), .. }) if r.at.is_partial(&self.journal))
+            })
+            .count()
+    }
+
     /// Whether a valid receiving record keeps the partial `at`: a journal's
     /// cleanup leaves it.
     pub fn keeps(&self, at: &PartialAt) -> bool {
@@ -1376,6 +1391,7 @@ impl Store {
             .filter(|(_, g)| !**g)
             .map(|(f, _)| have_of(f))
             .fold(0, u64::saturating_add);
+        expired.kept_files = gone.iter().filter(|g| !**g).count();
         Ok(expired)
     }
 }
