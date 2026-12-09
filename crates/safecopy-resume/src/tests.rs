@@ -877,6 +877,8 @@ async fn expire_never_removes_a_live_sessions_record() {
         .expire(30 * day, Duration::from_secs(day), &live)
         .unwrap();
     assert_eq!(expired.removed, 1);
+    // A live file is not counted after an expiry, and is in the store.
+    assert_eq!((expired.kept_files, side.store.kept_files()), (0, 2));
     assert!(side.store.received(PEER, key(20)).is_some());
     assert!(side.store.received(PEER, key(21)).is_some());
     assert!(side.store.sent(PEER, key(23)).is_some());
@@ -884,9 +886,11 @@ async fn expire_never_removes_a_live_sessions_record() {
     assert!(side.place.join("live.part").exists());
     assert!(!side.place.join("old.part").exists());
     // Once the session ended, the time applies.
-    side.store
+    let expired = side
+        .store
         .expire(30 * day, Duration::from_secs(day), &[])
         .unwrap();
+    assert_eq!((expired.kept_files, side.store.kept_files()), (0, 0));
     assert_eq!(side.store.kept_bytes(), 0);
     assert!(side.store.sent(PEER, key(23)).is_none());
 }
@@ -910,6 +914,7 @@ async fn the_oldest_kept_file_goes_past_the_caps() {
     );
     assert!(!side.place.join("31.part").exists());
     assert_eq!(side.store.kept_bytes(), 2 * C);
+    assert_eq!((expired.kept_files, side.store.kept_files()), (2, 2));
     // Past a quarter of the disk's free space and what they hold, the oldest goes too.
     // Two chunks held and four free: over a quarter of six until one goes.
     seams::FREE.set(Some(4 * C));
@@ -920,6 +925,7 @@ async fn the_oldest_kept_file_goes_past_the_caps() {
     assert!(side.store.received(PEER, key(32)).is_none());
     assert!(side.store.received(PEER, key(30)).is_some());
     assert_eq!(expired.kept_bytes, C);
+    assert_eq!((expired.kept_files, side.store.kept_files()), (1, 1));
 }
 
 #[tokio::test]
@@ -1174,7 +1180,11 @@ async fn a_disk_keeps_a_quarter_of_its_free_space_and_what_is_kept_there() {
     seams::FREE.set(Some(2 * C));
     let expired = side.store.expire(40, hour, &[]);
     seams::FREE.set(None);
-    assert_eq!(expired.unwrap().removed, 2);
+    let expired = expired.unwrap();
+    assert_eq!(
+        (expired.removed, expired.kept_files, expired.kept_bytes),
+        (2, 1, C)
+    );
     assert!(side.store.received(PEER, key(72)).is_some());
     assert!(side.store.received(PEER, key(70)).is_none());
     assert!(!side.place.join("71.part").exists());
@@ -1182,7 +1192,8 @@ async fn a_disk_keeps_a_quarter_of_its_free_space_and_what_is_kept_there() {
     seams::FREE.set(Some(0));
     let expired = side.store.expire(40, hour, &[]);
     seams::FREE.set(None);
-    assert_eq!(expired.unwrap().kept_bytes, 0);
+    let expired = expired.unwrap();
+    assert_eq!((expired.kept_bytes, expired.kept_files), (0, 0));
     assert!(side.store.received(PEER, key(72)).is_none());
 }
 
@@ -3345,6 +3356,7 @@ async fn a_planted_record_of_no_partial_pushes_nothing_out_and_goes_at_an_expiry
     );
     assert_eq!(store.received(PEER, key(221)).unwrap().have, HUGE);
     assert_eq!(store.kept_bytes(), C, "its bytes are not counted");
+    assert_eq!(store.kept_files(), 1, "nor is it a kept file");
     seams::FREE.set(Some(100 * C));
     let hour = Duration::from_secs(3600);
     let expired = store.expire(7, hour, &[(PEER, key(221))]);
@@ -3353,9 +3365,11 @@ async fn a_planted_record_of_no_partial_pushes_nothing_out_and_goes_at_an_expiry
         expired,
         Ok(Expired {
             removed: 1,
-            kept_bytes: C
+            kept_bytes: C,
+            kept_files: 1
         })
     );
+    assert_eq!(store.kept_files(), 1);
     assert!(!record.exists(), "the planted record went");
     assert!(std::fs::read(side.place.join("thesis.docx")).unwrap() == bytes);
     assert_eq!(keys(&store.kept_by(PEER).unwrap()), [key(220)]);
@@ -3363,8 +3377,8 @@ async fn a_planted_record_of_no_partial_pushes_nothing_out_and_goes_at_an_expiry
     // An expiry counts the bytes it may remove: a live file's are not in
     // its sum, and are in the store's.
     let live = store.expire(7, hour, &[(PEER, key(220))]).unwrap();
-    assert_eq!((live.removed, live.kept_bytes), (0, 0));
-    assert_eq!(store.kept_bytes(), C);
+    assert_eq!((live.removed, live.kept_bytes, live.kept_files), (0, 0, 0));
+    assert_eq!((store.kept_bytes(), store.kept_files()), (C, 1));
 }
 
 /// No store writes a record that keeps more bytes than its file has: one
@@ -3402,7 +3416,7 @@ async fn a_record_keeping_more_than_its_size_is_not_read_as_a_record() {
     );
     let path = planted(&side, record);
     assert!(side.store.received(PEER, key(222)).is_none());
-    assert_eq!(side.store.kept_bytes(), 0);
+    assert_eq!((side.store.kept_bytes(), side.store.kept_files()), (0, 0));
     let hour = Duration::from_secs(3600);
     assert_eq!(side.store.expire(6, hour, &[]).unwrap().removed, 1);
     assert!(!path.exists());
@@ -3444,9 +3458,11 @@ async fn kept_bytes_past_what_a_number_holds_do_not_overflow() {
         expired,
         Ok(Expired {
             removed: 0,
-            kept_bytes: u64::MAX
+            kept_bytes: u64::MAX,
+            kept_files: 2
         })
     );
+    assert_eq!(side.store.kept_files(), 2);
     // A share they are past: counted, they go, and the count comes down.
     let records = side.base.join("records");
     let strict = Store::open(&records, Limits::default()).unwrap();
@@ -3457,9 +3473,11 @@ async fn kept_bytes_past_what_a_number_holds_do_not_overflow() {
         expired,
         Ok(Expired {
             removed: 2,
-            kept_bytes: 0
+            kept_bytes: 0,
+            kept_files: 0
         })
     );
+    assert_eq!(strict.kept_files(), 0);
 }
 
 /// A `forget` claims the file as a save does while it removes, and ends

@@ -130,7 +130,8 @@
 //! changed. What each does besides:
 //!
 //! - [`Store::received`], [`Store::sent`], [`Store::saving`],
-//!   [`Store::keeps`], [`Store::kept_bytes`], [`Store::release`] and
+//!   [`Store::keeps`], [`Store::kept_bytes`], [`Store::kept_files`],
+//!   [`Store::release`] and
 //!   [`Store::release_peer`]: nothing more. Dropping a [`Saving`] lists
 //!   nothing.
 //! - [`Store::open`]: makes the folder and reads every record in it.

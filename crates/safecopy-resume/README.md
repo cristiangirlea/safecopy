@@ -19,7 +19,7 @@ hash before the file gets its name (`safecopy-chunks`).
   a torn write leaves the other whole.
   - `receiving`, `keep` (rewritten once 64 MiB more is whole and a second
     has passed, or at once at a drop), `sending`, `received`, `sent`,
-    `forget`, `remove_all`, `kept_bytes`.
+    `forget`, `remove_all`, `kept_bytes`, `kept_files`.
   - `saving(peer, key) -> Result<Saving, ResumeError>`: one save's claim
     on a file being received, taken before anything is done for a stream
     that brings it and held around the save. `ResumeError::Busy` when a
@@ -80,8 +80,8 @@ hash before the file gets its name (`safecopy-chunks`).
     the sessions still running, moving or paused. A file that reads as
     no record, and a receiving record whose file is not named as a
     partial, go at once by their own name alone, whatever their age:
-    neither counts toward a cap. `kept_bytes` leaves such a record out
-    too, and its sum stops at the largest `u64`.
+    neither counts toward a cap. `kept_bytes` and `kept_files` leave such
+    a record out too, and the sum stops at the largest `u64`.
   - `clean_up(journals, ..)`: the journals' cleanup, leaving the partials a
     valid record keeps and the journals that list them, so a partial whose
     record is later gone or torn is still removed.
@@ -314,7 +314,7 @@ new or changed. Besides that:
 
 | call | file work |
 |---|---|
-| `received`, `sent`, `saving`, `keeps`, `kept_bytes`, `release`, `release_peer` | the listing only (dropping a `Saving` lists nothing) |
+| `received`, `sent`, `saving`, `keeps`, `kept_bytes`, `kept_files`, `release`, `release_peer` | the listing only (dropping a `Saving` lists nothing) |
 | `Store::open` | makes the folder, reads every record |
 | `kept_by` | inspects each kept partial's name in its folder |
 | `reopen` | takes the record file, finds the partial's folder by identity, opens the partial and cuts it |
@@ -397,7 +397,7 @@ are `ResumeError::NotPartial` and write nothing. `expire`, `forget` and
 `remove_all` remove such a record's own file and leave the file it
 names, as a journal's cleanup does; `expire` removes it at once,
 whatever its age or its `live` list, and neither it nor `kept_bytes`
-counts what it says it keeps. Two stores on one folder must so be
+counts what it says it keeps, nor `kept_files` the record. Two stores on one folder must so be
 given the same ending: each takes the other's records for these, and
 its `expire` removes them.
 
@@ -449,6 +449,13 @@ send.
 The handshake and the checks are fuzzed: `fuzz/fuzz_targets/resume_handshake.rs`.
 
 ## Changes
+
+- Added `Store::kept_files` and the field `Expired::kept_files`: how many
+  kept files there are, counted as `kept_bytes` sums their bytes, for a
+  program that shows "2 unfinished files, 3.2 GB". `Expired` gained a
+  public field, so code that builds or fully destructures it with a
+  struct literal needs the new field; no other signature or on-disk
+  format changed.
 
 - Added `Saving::kept_held` and `Parked` for a program that waits for a
   dropped connection to come back: the checkpoint is written as `kept`
